@@ -13,7 +13,6 @@ import {
   Play,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { db } from '../db/database';
 import { downloadAudioFromDrive, isDriveConfigured } from '../services/googleDriveService';
@@ -26,7 +25,7 @@ import {
   type NoteType,
   type TopicStatus,
 } from '../types/note';
-import { extractTagsFromText, normalizeTags } from '../utils/noteSchema';
+import { extractTagsFromText } from '../utils/noteSchema';
 
 interface NoteCardProps {
   note: Note;
@@ -37,6 +36,7 @@ interface NoteCardProps {
   highlightQuery?: string;
   highlighted?: boolean;
   onTagClick: (tag: string) => void;
+  onOpenDetail: (note: Note) => void;
   onUpdateNote: (updated: Note) => Promise<void>;
   onMoveNoteType: (note: Note, nextType: NoteType) => Promise<void>;
   onDeleteNote: (noteId: string) => Promise<void>;
@@ -69,21 +69,18 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   highlightQuery,
   highlighted,
   onTagClick,
+  onOpenDetail,
   onUpdateNote,
   onMoveNoteType,
   onDeleteNote,
   onReanalyzeNote,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editContent, setEditContent] = useState(note.content);
-  const [editTagsText, setEditTagsText] = useState(note.tags.join(' '));
-  const [editHook, setEditHook] = useState(note.topic_meta.hook_idea);
-  const [editAngle, setEditAngle] = useState(note.topic_meta.video_angle);
   const [expanded, setExpanded] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [statusPickerOpen, setStatusPickerOpen] = useState(false);
+  const lastTapRef = useRef<number>(0);
 
   // 音频播放状态
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -187,34 +184,21 @@ export const NoteCard: React.FC<NoteCardProps> = ({
     setCurrentTime(ratio * duration);
   };
 
-  const startEditing = () => {
-    setEditContent(note.content);
-    setEditTagsText(note.tags.join(' '));
-    setEditHook(note.topic_meta.hook_idea);
-    setEditAngle(note.topic_meta.video_angle);
-    setEditing(true);
+  const openDetailEditor = () => {
     setMenuOpen(false);
+    onOpenDetail(note);
   };
 
-  const handleSaveEdit = async () => {
-    const trimmed = editContent.trim();
-    if (!trimmed) return;
-    const manualTags = editTagsText.split(/[\s,，]+/).filter(Boolean);
-    const inlineTags = extractTagsFromText(trimmed);
-    const mergedTags = normalizeTags([...manualTags, ...inlineTags]);
-
-    await onUpdateNote({
-      ...note,
-      content: trimmed,
-      tags: mergedTags,
-      topic_meta: {
-        ...note.topic_meta,
-        hook_idea: editHook.trim(),
-        video_angle: editAngle.trim(),
-      },
-      updated_at: new Date().toISOString(),
-    });
-    setEditing(false);
+  // 兼容桌面端双击与 iPhone 移动端快速双点（不触发系统放大）
+  const handleContentPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 320) {
+      lastTapRef.current = 0;
+      onOpenDetail(note);
+    } else {
+      lastTapRef.current = now;
+    }
   };
 
   const handleStatusChange = async (nextStatus: TopicStatus) => {
@@ -353,7 +337,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
               <Check className="h-3 w-3" /> 已复制
             </span>
           )}
-          {note.type === 'daily' && !editing && (
+          {note.type === 'daily' && (
             <button
               type="button"
               onClick={() => void onMoveNoteType(note, 'topic_idea')}
@@ -396,11 +380,11 @@ export const NoteCard: React.FC<NoteCardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={startEditing}
+                  onClick={openDetailEditor}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 hover:bg-[#F5F5F5]"
                 >
                   <Edit3 className="h-3.5 w-3.5 text-[#8C8C8C]" />
-                  编辑内容
+                  阅读 / 编辑
                 </button>
                 <button
                   type="button"
@@ -439,81 +423,30 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         </div>
       </div>
 
-      {/* 正文区 或 内联编辑区 */}
-      {editing ? (
-        <div className="space-y-2.5 pt-0.5">
-          <textarea
-            value={editContent}
-            onChange={(e) => setEditContent(e.target.value)}
-            rows={4}
-            className="w-full rounded-xl border border-black/10 bg-[#FAFAFA] p-3 text-[15px] leading-relaxed text-[#262626] focus:border-[#30CF79] focus:bg-white focus:outline-none"
-          />
-          <input
-            type="text"
-            value={editTagsText}
-            onChange={(e) => setEditTagsText(e.target.value)}
-            placeholder="标签，空格分隔，例如：#剪辑效率 #生活随想"
-            className="w-full rounded-xl border border-black/[0.08] bg-[#FAFAFA] px-3 py-2 text-xs text-[#444] focus:border-[#30CF79] focus:bg-white focus:outline-none"
-          />
-          {note.type === 'topic_idea' && (
-            <div className="space-y-2 rounded-xl bg-[#F7F7F7] p-3">
-              <input
-                type="text"
-                value={editHook}
-                onChange={(e) => setEditHook(e.target.value)}
-                placeholder="3 秒开头钩子 / 标题建议"
-                className="w-full rounded-lg border border-black/[0.06] bg-white px-3 py-1.5 text-xs text-[#262626] focus:border-[#30CF79] focus:outline-none"
-              />
-              <textarea
-                value={editAngle}
-                onChange={(e) => setEditAngle(e.target.value)}
-                rows={2}
-                placeholder="核心切入点或痛点拆解"
-                className="w-full rounded-lg border border-black/[0.06] bg-white px-3 py-1.5 text-xs text-[#262626] focus:border-[#30CF79] focus:outline-none"
-              />
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#666] hover:bg-black/[0.04]"
-            >
-              <X className="h-3.5 w-3.5" /> 取消
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveEdit}
-              className="flex items-center gap-1 rounded-full bg-[#30CF79] px-4 py-1.5 text-xs font-medium text-white shadow-2xs hover:bg-[#28BC6C]"
-            >
-              <Check className="h-3.5 w-3.5" /> 保存
-            </button>
-          </div>
+      {/* 正文区（双击/双点进入二级沉浸阅读编辑页） */}
+      <div>
+        <div
+          onDoubleClick={openDetailEditor}
+          onPointerUp={handleContentPointerUp}
+          className={`touch-manipulation whitespace-pre-wrap break-words text-[15px] leading-[1.78] text-[#262626] ${
+            isLongContent && !expanded ? 'line-clamp-5' : ''
+          }`}
+        >
+          {renderRichContent(note.content)}
         </div>
-      ) : (
-        <div>
-          <div
-            onDoubleClick={startEditing}
-            className={`whitespace-pre-wrap break-words text-[15px] leading-[1.78] text-[#262626] ${
-              isLongContent && !expanded ? 'line-clamp-5' : ''
-            }`}
+        {isLongContent && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-1.5 text-[14px] text-[#4E75C9] transition hover:opacity-80"
           >
-            {renderRichContent(note.content)}
-          </div>
-          {isLongContent && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="mt-1.5 text-[14px] text-[#4E75C9] transition hover:opacity-80"
-            >
-              {expanded ? '收起' : '展开'}
-            </button>
-          )}
-        </div>
-      )}
+            {expanded ? '收起' : '展开'}
+          </button>
+        )}
+      </div>
 
       {/* 极简灰底音频播放条（对齐 flomo 卡片内语音条 + 原文折叠） */}
-      {!editing && hasVoiceSection && (
+      {hasVoiceSection && (
         <div className="mt-3.5">
           {audioUrl && (
             <audio
@@ -604,7 +537,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
       )}
 
       {/* 选题结构化信息（克制灰底卡片，供 NANI_flow 互通，不破坏极简观感） */}
-      {!editing && note.type === 'topic_idea' && (
+      {note.type === 'topic_idea' && (
         <div className="mt-3.5 rounded-xl bg-[#F7F7F7] px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11.5px] font-medium text-[#8C8C8C]">选题结构</span>
@@ -683,7 +616,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
       )}
 
       {/* 仅展示正文中未出现的 AI 自动标签，保持卡片留白 */}
-      {!editing && extraTags.length > 0 && (
+      {extraTags.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {extraTags.map((tag) => (
             <button

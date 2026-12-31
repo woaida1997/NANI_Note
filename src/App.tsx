@@ -12,6 +12,7 @@ import {
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { BottomComposer } from './components/BottomComposer';
 import { NoteCard } from './components/NoteCard';
+import { NoteDetailSheet } from './components/NoteDetailSheet';
 import { SettingsModal } from './components/SettingsModal';
 import { SidebarDrawer, type QuickSubFilter } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
@@ -90,9 +91,10 @@ export const App: React.FC = () => {
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<TopicStatus | 'all'>('all');
 
-  // 抽屉、弹窗、随机漫步
+  // 抽屉、弹窗、二级详情页、随机漫步
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [detailNoteId, setDetailNoteId] = useState<string | null>(null);
   const [randomNoteId, setRandomNoteId] = useState<string | null>(null);
   const [aiStatusMap, setAiStatusMap] = useState<AiStatusMap>({});
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'success' | 'error'>('idle');
@@ -519,8 +521,26 @@ export const App: React.FC = () => {
   const handleDeleteNote = async (noteId: string) => {
     await deleteNoteLocally(noteId);
     if (randomNoteId === noteId) setRandomNoteId(null);
+    if (detailNoteId === noteId) setDetailNoteId(null);
     showToast('已删除');
     scheduleSilentSync();
+  };
+
+  const handleSaveDetailNote = async (updated: Note, typeChangedToTopic = false) => {
+    await upsertNote(updated);
+    scheduleSilentSync();
+    if (typeChangedToTopic) {
+      const needsExtract =
+        !updated.topic_meta.hook_idea.trim() && !updated.topic_meta.video_angle.trim();
+      if (needsExtract && settingsRef.current.geminiApiKey.trim()) {
+        showToast('已保存并移至「选题灵感库」，AI 正在提炼开头钩子…');
+        void runBackgroundTextAi(updated, true);
+        return;
+      }
+      showToast('已保存并移至「选题灵感库」');
+      return;
+    }
+    showToast('已保存修改');
   };
 
   const handleReanalyzeNote = async (note: Note) => {
@@ -681,6 +701,11 @@ export const App: React.FC = () => {
   const randomNote = useMemo(
     () => (randomNoteId ? allNotes.find((n) => n.id === randomNoteId) || null : null),
     [randomNoteId, allNotes]
+  );
+
+  const detailNote = useMemo(
+    () => (detailNoteId ? allNotes.find((n) => n.id === detailNoteId) || null : null),
+    [detailNoteId, allNotes]
   );
 
   // 顶栏居中标题
@@ -1010,6 +1035,7 @@ export const App: React.FC = () => {
               highlightQuery={!semanticMode ? searchQuery : undefined}
               highlighted={highlightedNoteId === note.id}
               onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
+              onOpenDetail={(n) => setDetailNoteId(n.id)}
               onUpdateNote={handleUpdateNote}
               onMoveNoteType={handleMoveNoteType}
               onDeleteNote={handleDeleteNote}
@@ -1095,6 +1121,7 @@ export const App: React.FC = () => {
                 setRandomNoteId(null);
                 setSelectedTag(tag);
               }}
+              onOpenDetail={(n) => setDetailNoteId(n.id)}
               onUpdateNote={handleUpdateNote}
               onMoveNoteType={handleMoveNoteType}
               onDeleteNote={handleDeleteNote}
@@ -1121,6 +1148,18 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* 二级全屏阅读与编辑页（双击卡片或点「阅读 / 编辑」进入） */}
+      <NoteDetailSheet
+        note={detailNote}
+        settings={settings}
+        existingTags={existingAllTags}
+        onClose={() => setDetailNoteId(null)}
+        onSaveNote={handleSaveDetailNote}
+        onDeleteNote={handleDeleteNote}
+        onReanalyzeNote={handleReanalyzeNote}
+        onNotify={showToast}
+      />
 
       {/* AI 洞察抽屉 */}
       <AiAssistantDrawer
