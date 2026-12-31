@@ -11,6 +11,7 @@ import {
   NotebookPen,
   Pause,
   Play,
+  Share2,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ interface NoteCardProps {
   highlighted?: boolean;
   onTagClick: (tag: string) => void;
   onOpenDetail: (note: Note) => void;
+  onShareNote: (note: Note) => void;
   onUpdateNote: (updated: Note) => Promise<void>;
   onMoveNoteType: (note: Note, nextType: NoteType) => Promise<void>;
   onDeleteNote: (noteId: string) => Promise<void>;
@@ -70,6 +72,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   highlighted,
   onTagClick,
   onOpenDetail,
+  onShareNote,
   onUpdateNote,
   onMoveNoteType,
   onDeleteNote,
@@ -396,6 +399,17 @@ export const NoteCard: React.FC<NoteCardProps> = ({
                 >
                   <Sparkles className="h-3.5 w-3.5 text-[#30CF79]" />
                   AI 重新分析
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onShareNote(note);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 hover:bg-[#F5F5F5]"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-[#30CF79]" />
+                  分享卡片
                 </button>
                 <button
                   type="button"

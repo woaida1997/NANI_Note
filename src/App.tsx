@@ -14,6 +14,7 @@ import { BottomComposer } from './components/BottomComposer';
 import { NoteCard } from './components/NoteCard';
 import { NoteDetailSheet } from './components/NoteDetailSheet';
 import { SettingsModal } from './components/SettingsModal';
+import { ShareNoteModal } from './components/ShareNoteModal';
 import { SidebarDrawer, type QuickSubFilter } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
 import {
@@ -91,10 +92,11 @@ export const App: React.FC = () => {
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<TopicStatus | 'all'>('all');
 
-  // 抽屉、弹窗、二级详情页、随机漫步
+  // 抽屉、弹窗、二级详情页、分享卡片、随机漫步
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailNoteId, setDetailNoteId] = useState<string | null>(null);
+  const [shareNote, setShareNote] = useState<Note | null>(null);
   const [randomNoteId, setRandomNoteId] = useState<string | null>(null);
   const [aiStatusMap, setAiStatusMap] = useState<AiStatusMap>({});
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'success' | 'error'>('idle');
@@ -1036,6 +1038,7 @@ export const App: React.FC = () => {
               highlighted={highlightedNoteId === note.id}
               onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
               onOpenDetail={(n) => setDetailNoteId(n.id)}
+              onShareNote={(n) => setShareNote(n)}
               onUpdateNote={handleUpdateNote}
               onMoveNoteType={handleMoveNoteType}
               onDeleteNote={handleDeleteNote}
@@ -1122,6 +1125,7 @@ export const App: React.FC = () => {
                 setSelectedTag(tag);
               }}
               onOpenDetail={(n) => setDetailNoteId(n.id)}
+              onShareNote={(n) => setShareNote(n)}
               onUpdateNote={handleUpdateNote}
               onMoveNoteType={handleMoveNoteType}
               onDeleteNote={handleDeleteNote}
@@ -1156,8 +1160,16 @@ export const App: React.FC = () => {
         existingTags={existingAllTags}
         onClose={() => setDetailNoteId(null)}
         onSaveNote={handleSaveDetailNote}
+        onShareNote={(n) => setShareNote(n)}
         onDeleteNote={handleDeleteNote}
         onReanalyzeNote={handleReanalyzeNote}
+        onNotify={showToast}
+      />
+
+      {/* 极简笔记分享卡片弹窗（支持微信 / 系统分享 / 存图 / 纯文字） */}
+      <ShareNoteModal
+        note={shareNote}
+        onClose={() => setShareNote(null)}
         onNotify={showToast}
       />
 

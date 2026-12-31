@@ -12,6 +12,7 @@ import {
   NotebookPen,
   Pause,
   Play,
+  Share2,
   Sparkles,
   Trash2,
   X,
@@ -34,6 +35,7 @@ interface NoteDetailSheetProps {
   existingTags: string[];
   onClose: () => void;
   onSaveNote: (updated: Note, typeChangedToTopic?: boolean) => Promise<void>;
+  onShareNote: (note: Note) => void;
   onDeleteNote: (noteId: string) => Promise<void>;
   onReanalyzeNote: (note: Note) => Promise<void>;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
@@ -62,6 +64,7 @@ export const NoteDetailSheet: React.FC<NoteDetailSheetProps> = ({
   existingTags,
   onClose,
   onSaveNote,
+  onShareNote,
   onDeleteNote,
   onReanalyzeNote,
   onNotify,
@@ -634,6 +637,18 @@ export const NoteDetailSheet: React.FC<NoteDetailSheetProps> = ({
               className="flex h-10 w-10 items-center justify-center rounded-full text-[#444444] transition hover:bg-[#F5F5F5] active:scale-95"
             >
               <Sparkles className="h-[18px] w-[18px]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const draft = buildUpdatedNote() || note;
+                onShareNote(draft);
+              }}
+              title="分享笔记卡片到微信"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-[#444444] transition hover:bg-[#F5F5F5] active:scale-95"
+            >
+              <Share2 className="h-[18px] w-[18px]" />
             </button>
 
             <div className="relative">
