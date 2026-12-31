@@ -1,6 +1,10 @@
 import { db, getAllCleanNotes, mergeNotesByTimestamp } from '../db/database';
 import type { AppSettings, Note } from '../types/note';
 import {
+  buildOrganizedDriveArtifacts,
+  fastContentHash,
+} from '../utils/driveCatalogBuilder';
+import {
   getAudioExtension,
   getYearMonthFolder,
   sanitizeNoteForExport,
@@ -11,6 +15,7 @@ const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const CATALOG_CACHE_KEY = 'nani_note_drive_catalog_cache_v1';
 
 export interface ServiceAccountCredentials {
   type?: string;
@@ -26,9 +31,37 @@ export interface DriveSyncSummary {
   addedFromRemote: number;
   updatedFromRemote: number;
   uploadedAudioCount: number;
+  organizedFilesUpdated: number;
   backupCreated: boolean;
   backupFileName?: string;
   syncedAt: string;
+}
+
+interface DriveCatalogCache {
+  rootId: string;
+  files: Record<string, { hash: string; fileId: string }>;
+}
+
+function loadCatalogCache(rootId: string): DriveCatalogCache {
+  try {
+    const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return { rootId, files: {} };
+    const parsed = JSON.parse(raw) as Partial<DriveCatalogCache>;
+    if (parsed.rootId !== rootId || !parsed.files || typeof parsed.files !== 'object') {
+      return { rootId, files: {} };
+    }
+    return { rootId, files: { ...parsed.files } };
+  } catch {
+    return { rootId, files: {} };
+  }
+}
+
+function saveCatalogCache(cache: DriveCatalogCache): void {
+  try {
+    localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 // 内存缓存 Service Account 换取的 Access Token
@@ -395,7 +428,14 @@ async function uploadMultipartFile(params: {
 async function resolveDataFolderStructure(
   token: string,
   settings: AppSettings
-): Promise<{ rootId: string; audioFolderId: string; backupsFolderId: string }> {
+): Promise<{
+  rootId: string;
+  dailyFolderId: string;
+  topicsFolderId: string;
+  tagsFolderId: string;
+  audioFolderId: string;
+  backupsFolderId: string;
+}> {
   const folderName = (settings.driveFolderName || 'NANI_Note_Data').trim();
   let rootId = settings.driveRootFolderId.trim();
   if (!rootId) {
@@ -403,12 +443,23 @@ async function resolveDataFolderStructure(
     updateSettings({ driveRootFolderId: rootId });
   }
 
-  const [audioFolderId, backupsFolderId] = await Promise.all([
-    ensureFolder(token, 'audio', rootId),
-    ensureFolder(token, 'backups', rootId),
-  ]);
+  const [dailyFolderId, topicsFolderId, tagsFolderId, audioFolderId, backupsFolderId] =
+    await Promise.all([
+      ensureFolder(token, 'daily', rootId),
+      ensureFolder(token, 'topics', rootId),
+      ensureFolder(token, 'tags', rootId),
+      ensureFolder(token, 'audio', rootId),
+      ensureFolder(token, 'backups', rootId),
+    ]);
 
-  return { rootId, audioFolderId, backupsFolderId };
+  return {
+    rootId,
+    dailyFolderId,
+    topicsFolderId,
+    tagsFolderId,
+    audioFolderId,
+    backupsFolderId,
+  };
 }
 
 export interface DrivePermissionTestResult {
@@ -541,11 +592,15 @@ export async function syncNotesWithDrive(
   report?.('正在验证 Google Drive 凭证...');
   const token = await getValidDriveAccessToken(settings);
 
-  report?.('正在定位 NANI_Note_Data 目录...');
-  const { rootId, audioFolderId, backupsFolderId } = await resolveDataFolderStructure(
-    token,
-    settings
-  );
+  report?.('正在定位 NANI_Note_Data 分层目录...');
+  const {
+    rootId,
+    dailyFolderId,
+    topicsFolderId,
+    tagsFolderId,
+    audioFolderId,
+    backupsFolderId,
+  } = await resolveDataFolderStructure(token, settings);
 
   // 1. 查找并读取远端 notes_index.json
   report?.('正在拉取远端 notes_index.json...');
@@ -689,6 +744,76 @@ export async function syncNotesWithDrive(
     existingFileId: indexFile?.id,
   });
 
+  // 6. 同步分层目录与 Agent 轻量化索引（daily/、topics/、tags/、agent_catalog.json、README_FOR_AGENT.md）
+  //    通过内容哈希增量更新：只上传发生变化的目录文件，既整齐又省配额
+  report?.('正在按月 / 选题阶段 / 标签整理云盘目录...');
+  const folderIdMap: Record<'' | 'daily' | 'topics' | 'tags', string> = {
+    '': rootId,
+    daily: dailyFolderId,
+    topics: topicsFolderId,
+    tags: tagsFolderId,
+  };
+  const artifacts = buildOrganizedDriveArtifacts(finalNotes);
+  const cache = loadCatalogCache(rootId);
+  let organizedFilesUpdated = 0;
+
+  for (const artifact of artifacts) {
+    const hash = fastContentHash(artifact.content);
+    const cached = cache.files[artifact.key];
+    if (cached && cached.hash === hash && cached.fileId) {
+      continue;
+    }
+
+    const parentId = folderIdMap[artifact.folder];
+    let targetFileId: string | undefined = cached?.fileId;
+
+    try {
+      if (!targetFileId) {
+        const found = await findFileOrFolder(token, artifact.fileName, parentId);
+        targetFileId = found?.id;
+      }
+
+      let savedId: string;
+      try {
+        savedId = await uploadMultipartFile({
+          token,
+          fileName: artifact.fileName,
+          mimeType: artifact.mimeType,
+          content: artifact.content,
+          parentId,
+          existingFileId: targetFileId,
+        });
+      } catch (patchErr) {
+        const msg = patchErr instanceof Error ? patchErr.message : '';
+        // 如果缓存的 fileId 在云盘中被手动删掉了（404），重新查找或新建
+        if (targetFileId && msg.includes('(404)')) {
+          const foundAgain = await findFileOrFolder(token, artifact.fileName, parentId);
+          savedId = await uploadMultipartFile({
+            token,
+            fileName: artifact.fileName,
+            mimeType: artifact.mimeType,
+            content: artifact.content,
+            parentId,
+            existingFileId: foundAgain?.id,
+          });
+        } else {
+          throw patchErr;
+        }
+      }
+
+      cache.files[artifact.key] = { hash, fileId: savedId };
+      organizedFilesUpdated++;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('storageQuotaExceeded') || msg.includes('do not have storage quota')) {
+        // 个人盘 Service Account 受限时跳过新建归档文件，不影响主索引
+        break;
+      }
+      throw err;
+    }
+  }
+  saveCatalogCache(cache);
+
   const syncedAt = new Date().toISOString();
   updateSettings({ lastSyncAt: syncedAt });
 
@@ -697,6 +822,7 @@ export async function syncNotesWithDrive(
     addedFromRemote: added,
     updatedFromRemote: updated,
     uploadedAudioCount,
+    organizedFilesUpdated,
     backupCreated,
     backupFileName,
     syncedAt,

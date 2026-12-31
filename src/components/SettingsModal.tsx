@@ -264,7 +264,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const summary = await onSyncNow(forceBackup);
       if (summary) {
         setSyncMessage(
-          `同步成功：共 ${summary.totalNotes} 条（远端 +${summary.addedFromRemote} / 更新 ${summary.updatedFromRemote} / 录音 +${summary.uploadedAudioCount}${
+          `同步成功：共 ${summary.totalNotes} 条（远端 +${summary.addedFromRemote} / 更新 ${summary.updatedFromRemote} / 录音 +${summary.uploadedAudioCount} / 归档目录更新 ${summary.organizedFilesUpdated} 份${
             summary.backupCreated ? ` / 已生成快照 ${summary.backupFileName}` : ''
           }）`
         );
