@@ -71,7 +71,7 @@ export interface AppSettings {
   lastBackupAt: string;
 }
 
-export type ViewTab = 'all' | 'topic_idea';
+export type ViewTab = 'all' | 'daily' | 'topic_idea';
 
 export type DateFilter = 'all' | 'today' | '7days' | '30days' | 'custom';
 

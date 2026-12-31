@@ -66,7 +66,6 @@ const SUB_FILTER_LABELS: Record<QuickSubFilter, string> = {
   none: '',
   untagged: '无标签',
   has_voice: '有语音',
-  daily_only: '日常随记',
   today: '今日记录',
 };
 
@@ -237,6 +236,11 @@ export const App: React.FC = () => {
   const existingAllTags = useMemo(
     () => allTagCounts.map((t) => t.tag),
     [allTagCounts]
+  );
+
+  const dailyNotes = useMemo(
+    () => allNotes.filter((n) => n.type === 'daily'),
+    [allNotes]
   );
 
   const topicNotes = useMemo(
@@ -480,6 +484,38 @@ export const App: React.FC = () => {
     scheduleSilentSync();
   };
 
+  // 将笔记在「日常随记」与「选题灵感库」之间移动；移至选题灵感库时自动用 AI 补全开头钩子
+  const handleMoveNoteType = async (note: Note, nextType: NoteType) => {
+    if (note.type === nextType) return;
+    const updated: Note = {
+      ...note,
+      type: nextType,
+      topic_meta:
+        nextType === 'topic_idea'
+          ? {
+              ...note.topic_meta,
+              status: note.topic_meta.status || 'inbox',
+            }
+          : note.topic_meta,
+      updated_at: new Date().toISOString(),
+    };
+    await upsertNote(updated);
+    scheduleSilentSync();
+
+    if (nextType === 'topic_idea') {
+      const needsExtract =
+        !updated.topic_meta.hook_idea.trim() && !updated.topic_meta.video_angle.trim();
+      if (needsExtract && settingsRef.current.geminiApiKey.trim()) {
+        showToast('已移至「选题灵感库」，AI 正在提炼开头钩子…');
+        void runBackgroundTextAi(updated, true);
+      } else {
+        showToast('已移至「选题灵感库」');
+      }
+    } else {
+      showToast('已移回「日常随记」');
+    }
+  };
+
   const handleDeleteNote = async (noteId: string) => {
     await deleteNoteLocally(noteId);
     if (randomNoteId === noteId) setRandomNoteId(null);
@@ -613,6 +649,15 @@ export const App: React.FC = () => {
     setSelectedStatus('all');
   };
 
+  const handleSelectDaily = () => {
+    setActiveTab('daily');
+    setComposerMode('daily');
+    setQuickSubFilter('none');
+    setSelectedTag(null);
+    setSelectedDateKey(null);
+    setSelectedStatus('all');
+  };
+
   const handleSelectTopics = (status: TopicStatus | 'all' = 'all') => {
     setActiveTab('topic_idea');
     setComposerMode('topic_idea');
@@ -642,6 +687,7 @@ export const App: React.FC = () => {
   const headerTitle = useMemo(() => {
     if (selectedTag) return selectedTag;
     if (selectedDateKey) return selectedDateKey;
+    if (activeTab === 'daily') return '日常随记';
     if (activeTab === 'topic_idea') return '选题灵感';
     if (quickSubFilter !== 'none') return SUB_FILTER_LABELS[quickSubFilter];
     return 'NANI Note';
@@ -651,7 +697,9 @@ export const App: React.FC = () => {
   const filteredNotes = useMemo(() => {
     let list = allNotes;
 
-    if (activeTab === 'topic_idea') {
+    if (activeTab === 'daily') {
+      list = list.filter((n) => n.type === 'daily');
+    } else if (activeTab === 'topic_idea') {
       list = list.filter((n) => n.type === 'topic_idea');
       if (selectedStatus !== 'all') {
         list = list.filter((n) => n.topic_meta.status === selectedStatus);
@@ -663,8 +711,6 @@ export const App: React.FC = () => {
         list = list.filter(
           (n) => Boolean(n.raw_transcript || n.audio_drive_id || localAudioNoteIds.has(n.id))
         );
-      } else if (quickSubFilter === 'daily_only') {
-        list = list.filter((n) => n.type === 'daily');
       } else if (quickSubFilter === 'today') {
         const todayKey = formatLocalDateKey(new Date().toISOString());
         list = list.filter((n) => formatLocalDateKey(n.created_at) === todayKey);
@@ -746,6 +792,7 @@ export const App: React.FC = () => {
         title={headerTitle}
         activeTab={activeTab}
         totalCount={allNotes.length}
+        dailyCount={dailyNotes.length}
         topicCount={topicNotes.length}
         searchOpen={searchOpen}
         onOpenSearch={() => setSearchOpen(true)}
@@ -772,6 +819,7 @@ export const App: React.FC = () => {
         onTriggerSemanticSearch={() => executeSemanticSearch(searchQuery)}
         onOpenSidebar={() => setSidebarOpen(true)}
         onSelectAll={() => handleSelectAllNotes('none')}
+        onSelectDaily={handleSelectDaily}
         onSelectTopics={() => handleSelectTopics('all')}
       />
 
@@ -940,6 +988,8 @@ export const App: React.FC = () => {
                 ? '没有找到匹配的笔记'
                 : activeTab === 'topic_idea'
                 ? '还没有选题灵感'
+                : activeTab === 'daily'
+                ? '还没有日常随记'
                 : '记下你的第一条闪念'}
             </p>
             <p className="mt-1 text-[12.5px] text-[#9A9A9A]">
@@ -961,6 +1011,7 @@ export const App: React.FC = () => {
               highlighted={highlightedNoteId === note.id}
               onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
               onUpdateNote={handleUpdateNote}
+              onMoveNoteType={handleMoveNoteType}
               onDeleteNote={handleDeleteNote}
               onReanalyzeNote={handleReanalyzeNote}
             />
@@ -983,6 +1034,7 @@ export const App: React.FC = () => {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         notes={allNotes}
+        dailyCount={dailyNotes.length}
         tagCounts={allTagCounts}
         activeTab={activeTab}
         quickSubFilter={quickSubFilter}
@@ -993,6 +1045,7 @@ export const App: React.FC = () => {
         syncState={syncState}
         driveConfigured={isDriveConfigured(settings)}
         onSelectAllNotes={handleSelectAllNotes}
+        onSelectDaily={handleSelectDaily}
         onSelectTopics={handleSelectTopics}
         onSelectTag={(tag) => {
           setActiveTab('all');
@@ -1043,6 +1096,7 @@ export const App: React.FC = () => {
                 setSelectedTag(tag);
               }}
               onUpdateNote={handleUpdateNote}
+              onMoveNoteType={handleMoveNoteType}
               onDeleteNote={handleDeleteNote}
               onReanalyzeNote={handleReanalyzeNote}
             />

@@ -8,6 +8,7 @@ import {
   Lightbulb,
   Loader2,
   MoreHorizontal,
+  NotebookPen,
   Pause,
   Play,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   type AiJobState,
   type AppSettings,
   type Note,
+  type NoteType,
   type TopicStatus,
 } from '../types/note';
 import { extractTagsFromText, normalizeTags } from '../utils/noteSchema';
@@ -36,6 +38,7 @@ interface NoteCardProps {
   highlighted?: boolean;
   onTagClick: (tag: string) => void;
   onUpdateNote: (updated: Note) => Promise<void>;
+  onMoveNoteType: (note: Note, nextType: NoteType) => Promise<void>;
   onDeleteNote: (noteId: string) => Promise<void>;
   onReanalyzeNote: (note: Note) => Promise<void>;
 }
@@ -67,6 +70,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   highlighted,
   onTagClick,
   onUpdateNote,
+  onMoveNoteType,
   onDeleteNote,
   onReanalyzeNote,
 }) => {
@@ -228,12 +232,8 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
   const handleToggleNoteType = async () => {
     setMenuOpen(false);
-    const nextType = note.type === 'topic_idea' ? 'daily' : 'topic_idea';
-    await onUpdateNote({
-      ...note,
-      type: nextType,
-      updated_at: new Date().toISOString(),
-    });
+    const nextType: NoteType = note.type === 'topic_idea' ? 'daily' : 'topic_idea';
+    await onMoveNoteType(note, nextType);
   };
 
   const handleCopy = async () => {
@@ -347,11 +347,22 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         </div>
 
         {/* 右侧极简操作按钮 */}
-        <div className="relative flex items-center gap-1.5">
+        <div className="relative flex items-center gap-1">
           {copied && (
             <span className="flex items-center gap-0.5 text-[11.5px] text-[#30CF79]">
               <Check className="h-3 w-3" /> 已复制
             </span>
+          )}
+          {note.type === 'daily' && !editing && (
+            <button
+              type="button"
+              onClick={() => void onMoveNoteType(note, 'topic_idea')}
+              title="移至选题灵感库"
+              aria-label="移至选题灵感库"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[#C0C0C0] transition hover:bg-amber-50 hover:text-amber-500 active:scale-90"
+            >
+              <Lightbulb className="h-[15px] w-[15px]" />
+            </button>
           )}
           <button
             type="button"
@@ -365,7 +376,24 @@ export const NoteCard: React.FC<NoteCardProps> = ({
           {menuOpen && (
             <>
               <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
-              <div className="absolute right-0 top-8 z-30 w-40 rounded-2xl border border-black/[0.06] bg-white p-1 shadow-[0_8px_28px_rgba(0,0,0,0.1)] text-[13.5px] text-[#333333]">
+              <div className="absolute right-0 top-8 z-30 w-44 rounded-2xl border border-black/[0.06] bg-white p-1 shadow-[0_8px_28px_rgba(0,0,0,0.1)] text-[13.5px] text-[#333333]">
+                <button
+                  type="button"
+                  onClick={handleToggleNoteType}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-medium hover:bg-[#F5F5F5]"
+                >
+                  {note.type === 'topic_idea' ? (
+                    <>
+                      <NotebookPen className="h-3.5 w-3.5 text-[#4E75C9]" />
+                      <span>移回日常随记</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                      <span>移至选题灵感库</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={startEditing}
@@ -384,14 +412,6 @@ export const NoteCard: React.FC<NoteCardProps> = ({
                 >
                   <Sparkles className="h-3.5 w-3.5 text-[#30CF79]" />
                   AI 重新分析
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleNoteType}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 hover:bg-[#F5F5F5]"
-                >
-                  <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
-                  {note.type === 'topic_idea' ? '转为日常随记' : '转为选题灵感'}
                 </button>
                 <button
                   type="button"

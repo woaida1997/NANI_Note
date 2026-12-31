@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   Lightbulb,
   Loader2,
+  NotebookPen,
   Search,
   Sparkles,
   X,
@@ -15,6 +16,7 @@ interface TopBarProps {
   title: string;
   activeTab: ViewTab;
   totalCount: number;
+  dailyCount: number;
   topicCount: number;
   searchOpen: boolean;
   onOpenSearch: () => void;
@@ -27,6 +29,7 @@ interface TopBarProps {
   onTriggerSemanticSearch: () => void;
   onOpenSidebar: () => void;
   onSelectAll: () => void;
+  onSelectDaily: () => void;
   onSelectTopics: () => void;
 }
 
@@ -34,6 +37,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   title,
   activeTab,
   totalCount,
+  dailyCount,
   topicCount,
   searchOpen,
   onOpenSearch,
@@ -46,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onTriggerSemanticSearch,
   onOpenSidebar,
   onSelectAll,
+  onSelectDaily,
   onSelectTopics,
 }) => {
   const [titleMenuOpen, setTitleMenuOpen] = useState(false);
@@ -181,6 +186,26 @@ export const TopBar: React.FC<TopBarProps> = ({
                       <span className="flex items-center gap-1.5 text-[12px] text-[#9A9A9A]">
                         {totalCount}
                         {activeTab === 'all' && <Check className="h-3.5 w-3.5 text-[#30CF79]" />}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitleMenuOpen(false);
+                        onSelectDaily();
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] text-[#262626] hover:bg-[#F5F5F5]"
+                    >
+                      <span className="flex items-center gap-2.5 font-medium">
+                        <NotebookPen className="h-4 w-4 text-[#4E75C9]" />
+                        <span>日常随记</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[12px] text-[#9A9A9A]">
+                        {dailyCount}
+                        {activeTab === 'daily' && (
+                          <Check className="h-3.5 w-3.5 text-[#30CF79]" />
+                        )}
                       </span>
                     </button>
 

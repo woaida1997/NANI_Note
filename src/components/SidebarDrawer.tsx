@@ -25,12 +25,13 @@ import {
 } from '../types/note';
 import { formatLocalDateKey } from '../utils/noteSchema';
 
-export type QuickSubFilter = 'none' | 'untagged' | 'has_voice' | 'daily_only' | 'today';
+export type QuickSubFilter = 'none' | 'untagged' | 'has_voice' | 'today';
 
 interface SidebarDrawerProps {
   open: boolean;
   onClose: () => void;
   notes: Note[];
+  dailyCount: number;
   tagCounts: Array<{ tag: string; count: number }>;
   activeTab: ViewTab;
   quickSubFilter: QuickSubFilter;
@@ -41,6 +42,7 @@ interface SidebarDrawerProps {
   syncState: 'idle' | 'syncing' | 'success' | 'error';
   driveConfigured: boolean;
   onSelectAllNotes: (sub?: QuickSubFilter) => void;
+  onSelectDaily: () => void;
   onSelectTopics: (status?: TopicStatus | 'all') => void;
   onSelectTag: (tag: string) => void;
   onSelectDateKey: (dateKey: string | null) => void;
@@ -54,6 +56,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   open,
   onClose,
   notes,
+  dailyCount,
   tagCounts,
   activeTab,
   quickSubFilter,
@@ -64,6 +67,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   syncState,
   driveConfigured,
   onSelectAllNotes,
+  onSelectDaily,
   onSelectTopics,
   onSelectTag,
   onSelectDateKey,
@@ -160,6 +164,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
   const isAllRootActive =
     activeTab === 'all' && !selectedTag && !selectedDateKey && quickSubFilter === 'none';
+  const isDailyRootActive = activeTab === 'daily' && !selectedTag && !selectedDateKey;
   const isTopicRootActive = activeTab === 'topic_idea' && !selectedTag && !selectedDateKey;
 
   const cellColor = (count: number, isFuture: boolean) => {
@@ -353,7 +358,6 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                     [
                       { key: 'untagged', label: '无标签', icon: Tag },
                       { key: 'has_voice', label: '有语音', icon: Mic },
-                      { key: 'daily_only', label: '日常随记', icon: NotebookPen },
                       { key: 'today', label: '今日记录', icon: Calendar },
                     ] as const
                   ).map((item) => {
@@ -382,6 +386,32 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                 </div>
               )}
             </div>
+
+            {/* 日常随记 */}
+            <button
+              type="button"
+              onClick={() => {
+                onSelectDaily();
+                onClose();
+              }}
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-[15px] font-medium transition ${
+                isDailyRootActive
+                  ? 'bg-[#30CF79] text-white shadow-[0_4px_14px_rgba(48,207,121,0.28)]'
+                  : 'text-[#333333] hover:bg-black/[0.04]'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <NotebookPen className="h-[18px] w-[18px] shrink-0" />
+                <span>日常随记</span>
+              </span>
+              <span
+                className={`text-[12px] tabular-nums ${
+                  isDailyRootActive ? 'text-white/85' : 'text-[#9A9A9A]'
+                }`}
+              >
+                {dailyCount}
+              </span>
+            </button>
 
             {/* 选题灵感库 */}
             <div>
